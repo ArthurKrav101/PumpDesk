@@ -3,7 +3,9 @@
 Token-first layout: an 8-byte discriminator, five token-first little-endian u64 counters, and a
 one-byte completion flag (0/1). The 49-byte token-first layout was approved by human review
 (LAYOUT_REVIEWED_BY).
-The 166-byte extended layout has no reviewed source and is refused (fail closed).
+Later pump upgrades append fields after that prefix. Official docs keep the reserve prefix
+stable and grow the account (166 bytes, then 206). Decode reads the verified 49-byte prefix
+and ignores trailing bytes. Accounts shorter than 49 bytes are refused (fail closed).
 Shared by ``market.price`` and ``onchain.lp_status``.
 
 RPC only: this module performs no HTTP reads outside the injected RPC
@@ -28,21 +30,20 @@ from pumpgrok.tools._common import UNITS_PER_TOKEN
 _CURVE_STRUCT = struct.Struct("<8sQQQQQB")
 CURVE_ACCOUNT_SIZE = _CURVE_STRUCT.size
 
-#: Token-first 166-byte layout: disc, token_mint, counters (token-first),
-#: completion flag, creator, amm_pool, reserved trailer.
-_CURVE_STRUCT_166 = struct.Struct("<8s32sQQQQQB32s32s21s")
-CURVE_ACCOUNT_SIZE_166 = _CURVE_STRUCT_166.size
+#: Documented extended sizes after later pump upgrades. Decode still uses the
+#: verified 49-byte prefix; trailing bytes are ignored.
+CURVE_ACCOUNT_SIZE_166 = 166
+CURVE_ACCOUNT_SIZE_206 = 206
 
 #: Verified bonding-curve discriminator accepted by :func:`decode_curve_account`
 #: (the real pump program value); the ASSUMED fixture marker is no longer accepted.
 _REAL_DISCRIMINATOR = bytes.fromhex("17b7f83760d8ac60")
 _BONDING_CURVE_DISCRIMINATOR = _REAL_DISCRIMINATOR
-_EXTENDED_CURVE_ACCOUNT_SIZE = CURVE_ACCOUNT_SIZE_166
 
 #: Bonding-curve layout verification state (R65). VERIFIED for the 49-byte
-#: token-first account only, set by the human reviewer named in
-#: ``LAYOUT_REVIEWED_BY``. The 166-byte extended layout stays ASSUMED and is
-#: refused by :func:`decode_curve_account`. Price admission does not read this
+#: token-first prefix, set by the human reviewer named in
+#: ``LAYOUT_REVIEWED_BY``. Extended accounts keep that prefix; trailing
+#: fields are not interpreted. Price admission does not read this
 #: status; it is gated by the provenance gates (:func:`rpc_curve_price_allowed`
 #: and :func:`paper_entry_price_allowed`).
 LAYOUT_STATUS: Final[str] = "VERIFIED"
@@ -71,17 +72,14 @@ class CurveState(BaseModel):
 
 
 def decode_curve_account(data: bytes) -> CurveState:
-    """Decode raw account bytes with the VERIFIED 49-byte token-first layout.
+    """Decode raw account bytes with the VERIFIED 49-byte token-first prefix.
 
-    Raises :class:`CurveDecodeError` for the 166-byte extended layout (ASSUMED,
-    refused fail closed), an unsupported size, a discriminator, or a completion
-    flag; callers map it to ``DataStale``.
+    Accounts of 49 bytes or longer are accepted when the prefix matches.
+    Trailing bytes from later pump upgrades are ignored. Raises
+    :class:`CurveDecodeError` for a short account, a bad discriminator, or a
+    completion flag; callers map it to ``DataStale``.
     """
-    if len(data) == _EXTENDED_CURVE_ACCOUNT_SIZE:
-        raise CurveDecodeError(
-            f"{_EXTENDED_CURVE_ACCOUNT_SIZE}-byte extended curve layout is ASSUMED; refused"
-        )
-    if len(data) != CURVE_ACCOUNT_SIZE:
+    if len(data) < CURVE_ACCOUNT_SIZE:
         raise CurveDecodeError(f"unsupported curve account size {len(data)}")
     discriminator, vtok, vsol, rtok, rsol, supply, complete = _CURVE_STRUCT.unpack_from(data)
     if discriminator != _BONDING_CURVE_DISCRIMINATOR:
@@ -135,21 +133,7 @@ def encode_curve_fixture(
 ) -> bytes:
     """Build token-first [ASSUMED]-layout bytes for tests. Never in production."""
     flag = 1 if complete else 0
-    if size == CURVE_ACCOUNT_SIZE_166:
-        return _CURVE_STRUCT_166.pack(
-            _REAL_DISCRIMINATOR,
-            bytes(token_mint).ljust(32, b"\x00")[:32],
-            virtual_token_reserves_units,
-            virtual_sol_reserves_lamports,
-            real_token_reserves_units,
-            real_sol_reserves_lamports,
-            total_supply_units,
-            flag,
-            b"\x00" * 32,
-            b"\x00" * 32,
-            b"\x00" * 21,
-        )
-    return _CURVE_STRUCT.pack(
+    prefix = _CURVE_STRUCT.pack(
         _REAL_DISCRIMINATOR,
         virtual_token_reserves_units,
         virtual_sol_reserves_lamports,
@@ -158,6 +142,16 @@ def encode_curve_fixture(
         total_supply_units,
         flag,
     )
+    if size == CURVE_ACCOUNT_SIZE:
+        return prefix
+    if size < CURVE_ACCOUNT_SIZE:
+        raise ValueError(f"curve fixture size {size} is shorter than {CURVE_ACCOUNT_SIZE}")
+    # Official extended accounts keep the 49-byte prefix and append fields.
+    trailer = bytes(token_mint).ljust(32, b"\x00")[:32]
+    padded = prefix + trailer
+    if len(padded) < size:
+        padded += b"\x00" * (size - len(padded))
+    return padded[:size]
 
 
 def curve_price_sol_per_token(state: CurveState) -> Decimal:

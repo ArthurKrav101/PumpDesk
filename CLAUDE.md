@@ -108,7 +108,7 @@ Paper-only by default; live mode refuses to start unless every precondition defi
 
 Assumptions and path differences the reader must not mistake for verified fact.
 
-- Curve decoding accepts only the 49-byte token-first layout, marked VERIFIED by human review in `src/pumpgrok/tools/onchain/curve_layout.py` (`LAYOUT_STATUS`); the 166-byte extended layout is refused, and the 85 SOL completion threshold is still marked `[ASSUMED]` there.
+- Curve decoding reads the 49-byte token-first prefix, marked VERIFIED by human review in `src/pumpgrok/tools/onchain/curve_layout.py` (`LAYOUT_STATUS`). Live pump accounts are longer after later upgrades (166 and 206 bytes); trailing bytes are ignored. Accounts shorter than 49 bytes are refused. The 85 SOL completion threshold is still marked `[ASSUMED]` there.
 - `pumpgrok paper buy|sell` refuses with code `unavailable` before any fill (`_TRADE_UNAVAILABLE` in `src/pumpgrok/cli/codes.py`).
 - `run --once --replay` exercises the `PaperAdapter` path via `run_once_replay` in `src/pumpgrok/supervisor/scheduler/serve.py`, while `run_replay` in `src/pumpgrok/replay/runner.py` writes the checkpoint verdict row first and does not run the paper adapter.
 - `run --record` and `live serve` are implemented (`_run_record` in `src/pumpgrok/cli/verbs_state.py`; `_live_serve` in `src/pumpgrok/cli/verbs_ops.py`). Their tests use fixtures and read-only doubles; no live RPC run is recorded in this repository. Phase 16 criterion 1 is deferred to deployment (16-PLANS-INDEX.md row J).

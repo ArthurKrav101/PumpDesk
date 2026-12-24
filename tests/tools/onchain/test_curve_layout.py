@@ -1,4 +1,4 @@
-"""Token-first curve decode: 49 and 166 byte accounts (MKT-01).
+"""Token-first curve decode: 49-byte prefix, including 166 and 206 byte accounts (MKT-01).
 
 Offline behavioral checks for the BondingCurve account wire layout.
 """
@@ -14,6 +14,7 @@ from pumpgrok.tools.onchain import curve_layout
 from pumpgrok.tools.onchain.curve_layout import (
     CURVE_ACCOUNT_SIZE,
     CURVE_ACCOUNT_SIZE_166,
+    CURVE_ACCOUNT_SIZE_206,
     CurveDecodeError,
     curve_price_sol_per_token,
     decode_curve_account,
@@ -30,6 +31,7 @@ SUPPLY = 1_000_000_000_000_000
 def test_sizes_pinned() -> None:
     assert CURVE_ACCOUNT_SIZE == 49
     assert CURVE_ACCOUNT_SIZE_166 == 166
+    assert CURVE_ACCOUNT_SIZE_206 == 206
 
 
 def test_49_byte_round_trip_token_first() -> None:
@@ -51,9 +53,7 @@ def test_49_byte_round_trip_token_first() -> None:
     assert state.total_supply_units == SUPPLY
 
 
-def test_166_byte_fixture_stays_assumed_fail_closed() -> None:
-    # Even a structurally well-formed 166-byte account is refused: the
-    # extended layout is ASSUMED (unreviewed) and decode fails closed.
+def test_166_byte_fixture_decodes_verified_prefix() -> None:
     mint = bytes(range(32))
     raw = encode_curve_fixture(
         virtual_sol_reserves_lamports=VSOL,
@@ -66,8 +66,13 @@ def test_166_byte_fixture_stays_assumed_fail_closed() -> None:
         token_mint=mint,
     )
     assert len(raw) == 166
-    with pytest.raises(CurveDecodeError, match="166-byte extended curve layout is ASSUMED"):
-        decode_curve_account(raw)
+    state = decode_curve_account(raw)
+    assert state.virtual_token_reserves_units == VTOK
+    assert state.virtual_sol_reserves_lamports == VSOL
+    assert state.real_token_reserves_units == RTOK
+    assert state.real_sol_reserves_lamports == RSOL
+    assert state.total_supply_units == SUPPLY
+    assert state.complete is True
 
 
 def test_bad_discriminator_rejected() -> None:
@@ -121,15 +126,32 @@ def test_token_first_reserves() -> None:
     assert curve_price_sol_per_token(state) == Decimal("0.002")
 
 
-def test_extended_166_layout_is_refused_fail_closed() -> None:
+def test_extended_166_layout_decodes_verified_prefix() -> None:
     account = _token_first_account() + bytes(range(116)) + b"\xff"
     assert len(account) == 166
 
-    with pytest.raises(CurveDecodeError, match="166-byte extended curve layout is ASSUMED"):
-        decode_curve_account(account)
+    state = decode_curve_account(account)
+    assert state.virtual_token_reserves_units == 101
+    assert state.virtual_sol_reserves_lamports == 202
+    assert state.complete is True
 
 
-@pytest.mark.parametrize("extra", [b"", bytes(117)], ids=["49-byte", "166-byte"])
+def test_extended_206_layout_decodes_verified_prefix() -> None:
+    account = _token_first_account() + bytes(157)
+    assert len(account) == CURVE_ACCOUNT_SIZE_206
+
+    state = decode_curve_account(account)
+    assert state.virtual_token_reserves_units == 101
+    assert state.virtual_sol_reserves_lamports == 202
+    assert state.real_token_reserves_units == 303
+    assert state.real_sol_reserves_lamports == 404
+    assert state.total_supply_units == 505
+    assert state.complete is True
+
+
+@pytest.mark.parametrize(
+    "extra", [b"", bytes(117), bytes(157)], ids=["49-byte", "166-byte", "206-byte"]
+)
 def test_wrong_discriminator_is_rejected(extra: bytes) -> None:
     account = bytes(8) + _token_first_account()[8:] + extra
 
@@ -137,7 +159,7 @@ def test_wrong_discriminator_is_rejected(extra: bytes) -> None:
         decode_curve_account(account)
 
 
-@pytest.mark.parametrize("length", [0, 8, 48, 50, 165, 167])
+@pytest.mark.parametrize("length", [0, 8, 48])
 def test_unsupported_lengths_are_rejected(length: int) -> None:
     account = (_token_first_account() + bytes(118))[:length]
 
@@ -145,7 +167,9 @@ def test_unsupported_lengths_are_rejected(length: int) -> None:
         decode_curve_account(account)
 
 
-@pytest.mark.parametrize("extra", [b"", bytes(117)], ids=["49-byte", "166-byte"])
+@pytest.mark.parametrize(
+    "extra", [b"", bytes(117), bytes(157)], ids=["49-byte", "166-byte", "206-byte"]
+)
 def test_invalid_completion_flag_is_rejected(extra: bytes) -> None:
     account = _token_first_account()[:-1] + b"\x02" + extra
 

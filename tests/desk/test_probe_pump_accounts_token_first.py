@@ -72,25 +72,25 @@ def test_base_49_account_decodes_token_first() -> None:
     assert record["decoded"] == EXPECTED_DECODED
 
 
-def test_extended_166_account_stays_assumed_fail_closed() -> None:
+def test_extended_166_account_decodes_verified_prefix() -> None:
     raw = BASE_ACCOUNT + bytes(range(117))
     assert len(raw) == 166
     record = probe_mod.probe_account(
         ACCOUNT, ENDPOINT, _fetch_returning(_value(raw)), FixtureClock()
     )
-    assert record["status"] == probe_mod.STATUS_ASSUMED
-    assert record["decoded"] is None
-    assert "166-byte extended curve layout is ASSUMED" in record["error"]
-    assert record["error"].endswith("layout stays ASSUMED")
+    assert record["error"] is None
+    assert record["status"] == probe_mod.STATUS_DECODED
+    assert record["decoded"] == EXPECTED_DECODED
 
 
 @pytest.mark.parametrize(
     ("extension", "status", "decoded"),
     [
         (b"", probe_mod.STATUS_DECODED, EXPECTED_DECODED),
-        (bytes(range(117)), probe_mod.STATUS_ASSUMED, None),
+        (bytes(range(117)), probe_mod.STATUS_DECODED, EXPECTED_DECODED),
+        (bytes(157), probe_mod.STATUS_DECODED, EXPECTED_DECODED),
     ],
-    ids=["base-49", "extended-166-refused"],
+    ids=["base-49", "extended-166", "extended-206"],
 )
 def test_offline_main_record_is_pending_review_never_verified(
     extension: bytes, status: str, decoded: dict[str, Any] | None, tmp_path: Path

@@ -1,0 +1,111 @@
+{
+  "task_id": "v4-p-paper-desk-setup-8224",
+  "bot": "bot-00-chief",
+  "branch": "cursor/paper-desk-setup-8224",
+  "approved_by": "pending: human operator ArthurKrav101",
+  "commands": [
+    {
+      "cmd": "./scripts/check.sh",
+      "exit_code": 0,
+      "output_tail": "ok: 35 skills, 10 agents, 673 markdown files checked; PumpDesk repository structure looks healthy."
+    },
+    {
+      "cmd": "uv run pytest -q -m 'not slow' --cov=pumpgrok",
+      "exit_code": 0,
+      "output_tail": "Required test coverage of 89.9% reached. Total coverage: 90.31%"
+    },
+    {
+      "cmd": "uv run ruff check . && uv run ruff format --check . && uv run mypy src/",
+      "exit_code": 0,
+      "output_tail": "All checks passed; 1714 files already formatted; Success: no issues found in 355 source files"
+    },
+    {
+      "cmd": "make audit",
+      "exit_code": 0,
+      "output_tail": "No known vulnerabilities found"
+    },
+    {
+      "cmd": "uv run pumpgrok doctor",
+      "exit_code": 0,
+      "output_tail": "info mode=paper profile=paper; doctor: 9 present, 2 not-yet-implemented (warnings), exit 0"
+    },
+    {
+      "cmd": "uv run pumpgrok doctor --json",
+      "exit_code": 1,
+      "output_tail": "seat_tool_access required missing; other paper inputs optional or not-read"
+    },
+    {
+      "cmd": "uv run pumpgrok run --mode paper --once --replay tests/fixtures/replay/smoke",
+      "exit_code": 0,
+      "output_tail": "engine decision=buy reason=ok; trades filled=2 not_filled=1"
+    },
+    {
+      "cmd": "uv run pumpgrok run --mode live --once --replay tests/fixtures/replay/smoke",
+      "exit_code": 3,
+      "output_tail": "LIVE GATE: refusing to start in mode=live. 6 of 9 preconditions unmet"
+    },
+    {
+      "cmd": "uv run pytest -q tests/tools/onchain/test_curve_layout.py tests/desk/test_probe_pump_accounts_token_first.py",
+      "exit_code": 0,
+      "output_tail": "curve prefix decode tests passed, including 166-byte and 206-byte accounts"
+    },
+    {
+      "cmd": "uv run pumpgrok onboarding init-key",
+      "exit_code": 1,
+      "output_tail": "refused: an interactive terminal is required; agents and pipes cannot record operator choices"
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Instruction tree lint exits 0 on this branch.",
+      "evidence_command_index": 0
+    },
+    {
+      "claim": "The fast pytest suite with coverage exits 0 and meets the 89.9% floor.",
+      "evidence_command_index": 1
+    },
+    {
+      "claim": "Lint, format check, and mypy --strict on src/ exit 0.",
+      "evidence_command_index": 2
+    },
+    {
+      "claim": "pip-audit reports no known vulnerabilities.",
+      "evidence_command_index": 3
+    },
+    {
+      "claim": "Doctor text report exits 0 and names paper mode.",
+      "evidence_command_index": 4
+    },
+    {
+      "claim": "Doctor JSON gate exits 1 because seat_tool_access is missing until the operator records grants.",
+      "evidence_command_index": 5,
+      "expects_failure": true
+    },
+    {
+      "claim": "The offline paper replay smoke cycle exits 0.",
+      "evidence_command_index": 6
+    },
+    {
+      "claim": "Live mode remains refused with exit 3.",
+      "evidence_command_index": 7,
+      "expects_failure": true
+    },
+    {
+      "claim": "Curve decode tests accept the verified 49-byte prefix on 166-byte and 206-byte accounts and still refuse short or malformed accounts.",
+      "evidence_command_index": 8
+    },
+    {
+      "claim": "Operator key creation is refused for a non-interactive agent.",
+      "evidence_command_index": 9,
+      "expects_failure": true
+    }
+  ],
+  "unverified": [
+    "GitHub CI on this fork: the repository has workflow files, but the fork reported zero registered workflows and zero check runs",
+    "Operator onboarding init-key, seat tool grants, and RPC choice (human typed phrases)",
+    "Human risk-limits interview and any autonomy change",
+    "Seat CLI verbs scout/rug/risk after operator grants",
+    "pump.fun frontend REST (HTTP 530 from this VM)",
+    "Human review of decoding trailing bytes on extended curve accounts; trailing fields are ignored, not interpreted"
+  ]
+}
